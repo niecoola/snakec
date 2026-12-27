@@ -21,11 +21,11 @@ typedef enum { DIR_UP, DIR_DOWN, DIR_LEFT, DIR_RIGHT } Direction;
 
 typedef struct SnakeNode {
   Cell cell;
-  struct SnakeNode *next;
+  struct SnakeNode* next;
 } SnakeNode;
 
-typedef struct {
-  SnakeNode *body;
+typedef struct GameState {
+  SnakeNode* body;
   Direction dir;
   Direction pending;
   bool has_pending;
@@ -36,19 +36,37 @@ typedef struct {
 
 static bool is_opposite(Direction a, Direction b) {
   switch (a) {
-  case DIR_UP:
-    return b == DIR_DOWN;
-  case DIR_DOWN:
-    return b == DIR_UP;
-  case DIR_LEFT:
-    return b == DIR_RIGHT;
-  case DIR_RIGHT:
-    return b == DIR_LEFT;
+    case DIR_UP:
+      return b == DIR_DOWN;
+    case DIR_DOWN:
+      return b == DIR_UP;
+    case DIR_LEFT:
+      return b == DIR_RIGHT;
+    case DIR_RIGHT:
+      return b == DIR_LEFT;
   }
   return false;
 }
 
-static bool handle_events(GameState *s) {
+static bool push_front(GameState* s, Cell c) {
+  SnakeNode* node = malloc(sizeof(*node));
+  if (node == NULL) return false;
+  node->cell = c;
+  node->next = s->body;
+  s->body = node;
+  return true;
+}
+
+static void pop_tail(SnakeNode* head) {
+  SnakeNode* prev = head;
+  while (prev->next->next != NULL) {
+    prev = prev->next;
+  }
+  free(prev->next);
+  prev->next = NULL;
+}
+
+static bool handle_events(GameState* s) {
   SDL_Event event;
   bool quit = false;
 
@@ -58,36 +76,36 @@ static bool handle_events(GameState *s) {
     } else if (event.type == SDL_EVENT_KEY_DOWN) {
       // Record intent only; the tick applies it.
       switch (event.key.key) {
-      case SDLK_RIGHT:
-      case SDLK_D:
-        s->pending = DIR_RIGHT;
-        s->has_pending = true;
-        break;
-      case SDLK_LEFT:
-      case SDLK_A:
-        s->pending = DIR_LEFT;
-        s->has_pending = true;
-        break;
-      case SDLK_UP:
-      case SDLK_W:
-        s->pending = DIR_UP;
-        s->has_pending = true;
-        break;
-      case SDLK_DOWN:
-      case SDLK_S:
-        s->pending = DIR_DOWN;
-        s->has_pending = true;
-        break;
-      case SDLK_ESCAPE:
-        quit = true;
-        break;
+        case SDLK_RIGHT:
+        case SDLK_D:
+          s->pending = DIR_RIGHT;
+          s->has_pending = true;
+          break;
+        case SDLK_LEFT:
+        case SDLK_A:
+          s->pending = DIR_LEFT;
+          s->has_pending = true;
+          break;
+        case SDLK_UP:
+        case SDLK_W:
+          s->pending = DIR_UP;
+          s->has_pending = true;
+          break;
+        case SDLK_DOWN:
+        case SDLK_S:
+          s->pending = DIR_DOWN;
+          s->has_pending = true;
+          break;
+        case SDLK_ESCAPE:
+          quit = true;
+          break;
       }
     }
   }
   return quit;
 }
 
-static void update_game(GameState *s) {
+static void update_game(GameState* s) {
   Uint64 now = SDL_GetTicks();
   if (!s->game_over && now - s->last_tick >= TICK_MS) {
     s->last_tick += TICK_MS;
@@ -104,37 +122,43 @@ static void update_game(GameState *s) {
 
     // Advance the head by one cell in the current s->dir
     switch (s->dir) {
-    case DIR_RIGHT:
-      nx += 1;
-      break;
-    case DIR_LEFT:
-      nx -= 1;
-      break;
-    case DIR_UP:
-      ny -= 1;
-      break;
-    case DIR_DOWN:
-      ny += 1;
-      break;
+      case DIR_RIGHT:
+        nx += 1;
+        break;
+      case DIR_LEFT:
+        nx -= 1;
+        break;
+      case DIR_UP:
+        ny -= 1;
+        break;
+      case DIR_DOWN:
+        ny += 1;
+        break;
     }
     // Validate
     if (nx < 0 || nx >= COLUMNS || ny < 0 || ny >= ROWS) {
       s->game_over = true;
     } else {
-      s->body->cell.x = nx;
-      s->body->cell.y = ny;
+      Cell next_cell = {nx, ny};
+      if (!push_front(s, next_cell)) {
+        SDL_LogError(SDL_LOG_CATEGORY_ERROR, "Failed to allocate new head!\n");
+        s->game_over = true;
+
+      } else {
+        pop_tail(s->body);
+      }
     }
   }
 }
 
-static void render_game(SDL_Renderer *r, const GameState *s) {
+static void render_game(SDL_Renderer* r, const GameState* s) {
   // Set color background (Example dark blue / RGB 30, 30, 50)
   SDL_SetRenderDrawColor(r, 30, 30, 50, 255);
 
   SDL_RenderClear(r);
 
   SDL_SetRenderDrawColor(r, 0, 255, 0, 255);
-  for (const SnakeNode *n = s->body; n != NULL; n = n->next) {
+  for (const SnakeNode* n = s->body; n != NULL; n = n->next) {
     SDL_FRect rect;
     rect.w = CELL_SIZE;
     rect.h = CELL_SIZE;
@@ -148,9 +172,9 @@ static void render_game(SDL_Renderer *r, const GameState *s) {
   SDL_RenderPresent(r);
 }
 
-static void free_body(SnakeNode *n) {
+static void free_body(SnakeNode* n) {
   while (n != NULL) {
-    SnakeNode *next = n->next; // Save before free
+    SnakeNode* next = n->next;  // Save before free
     free(n);
     n = next;
   }
@@ -159,8 +183,8 @@ static void free_body(SnakeNode *n) {
 int main(void) {
   int exit_code = 1;
 
-  SDL_Window *window = NULL;
-  SDL_Renderer *renderer = NULL;
+  SDL_Window* window = NULL;
+  SDL_Renderer* renderer = NULL;
   bool done = false;
   GameState state = {
       .body = NULL,
@@ -201,20 +225,18 @@ int main(void) {
   state.last_tick = SDL_GetTicks();
 
   // Heap allocation to linked list snake body
-  state.body = malloc(sizeof *state.body);
-  if (state.body == NULL) {
-    SDL_LogError(SDL_LOG_CATEGORY_ERROR, "Memory allocation failed \n");
+  if (!push_front(&state, (Cell){COLUMNS / 2 - 2, ROWS / 2}) ||
+      !push_front(&state, (Cell){COLUMNS / 2 - 1, ROWS / 2}) ||
+      !push_front(&state, (Cell){COLUMNS / 2, ROWS / 2})) {
+    SDL_LogError(SDL_LOG_CATEGORY_ERROR, "Failed to allocate snake head!\n");
     goto cleanup;
   }
 
-  state.body->cell.x = COLUMNS / 2;
-  state.body->cell.y = ROWS / 2;
-  state.body->next = NULL;
+  // TEMPORARY test data: fixed 3-segment snake until M5
 
   // Game loop: input -> update -> render
   while (!done) {
-    if (handle_events(&state))
-      done = true;
+    if (handle_events(&state)) done = true;
     update_game(&state);
 
     render_game(renderer, &state);
