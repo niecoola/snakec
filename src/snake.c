@@ -32,6 +32,8 @@ typedef struct GameState {
   bool game_over;
   Uint64 last_tick;
   int grow_pending;  // Segments still owed; consumed one per successful move.
+  Cell food;
+  bool has_food;  // False when the grid is full or before first spawn.
 } GameState;
 
 static bool is_opposite(Direction a, Direction b) {
@@ -73,6 +75,14 @@ static int snake_length(const GameState* s) {
     count++;
   }
   return count;
+}
+
+static bool spawn_food(GameState* s) {
+  // 1. Mark for chain.
+  // 2. Counting free cell.
+  // 3. if none -> retrun false.
+  // 4. Using k = SDL_rand(free), walk grid to the k-th free cell.
+  // 5. s->food = that cells, s->has_food = true, return true.
 }
 
 static bool handle_events(GameState* s) {
